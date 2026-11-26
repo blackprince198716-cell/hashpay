@@ -305,6 +305,14 @@ export const solana: Payment = {
     pattern: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/,
   },
   assets: ["usdt", "usdc"],
+  data: [
+    {
+      helpKey: "payment.solana.rpc_url_help",
+      id: "rpcUrl",
+      nameKey: "payment.solana.rpc_url",
+      optional: true,
+    },
+  ],
   explorer: {
     transaction: "https://solscan.io/tx/{hash}",
   },

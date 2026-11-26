@@ -549,7 +549,25 @@ describe("Solana provider", () => {
       fastConfirm: false,
       orders: [order(snapshot)],
     })).resolves.toMatchObject({ matches: [{ orderId: "order", txid: "solana-paid" }], status: "ok" });
-    expect(new Set(fetchMock.mock.calls.map((call) => String(call[0])))).toEqual(new Set(["https://public.rpc.solanavibestation.com/"]));
+    expect(new Set(fetchMock.mock.calls.map((call) => String(call[0])))).toEqual(new Set(["https://api.mainnet-beta.solana.com"]));
+  });
+
+  it("uses a channel-configured Solana RPC URL when one is set", async () => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
+      if (body.method === "getTokenAccountsByOwner") return json({ result: { value: [{ pubkey: account }] } });
+      if (body.method === "getSignaturesForAddress") return json({ result: [{ blockTime: 120, signature: "solana-paid" }] });
+      if (body.method === "getTransaction") return json({ result: solanaTx({ account }) });
+      return json({ result: null });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(checkPayment({
+      channel: channel({ address, data: { rpcUrl: "https://mainnet.helius-rpc.com/?api-key=test-key" }, driver: "solana" }),
+      fastConfirm: false,
+      orders: [order(snapshot)],
+    })).resolves.toMatchObject({ matches: [{ orderId: "order", txid: "solana-paid" }], status: "ok" });
+    expect(new Set(fetchMock.mock.calls.map((call) => String(call[0])))).toEqual(new Set(["https://mainnet.helius-rpc.com/?api-key=test-key"]));
   });
 
   it("checks the token-account API without reading transaction history", async () => {
@@ -649,7 +667,7 @@ describe("Solana provider", () => {
     });
 
     expect(result.status).toBe("error");
-    expect(result.error).toContain("public.rpc.solanavibestation.com");
+    expect(result.error).toContain("api.mainnet-beta.solana.com");
     expect(result.error).toContain("getTokenAccountsByOwner");
     expect(result.error).toContain("HTTP 403 forbidden");
   });
@@ -669,7 +687,7 @@ describe("Solana provider", () => {
 
     const result = await pending;
     expect(result.status).toBe("error");
-    expect(result.error).toContain("public.rpc.solanavibestation.com request timed out");
+    expect(result.error).toContain("api.mainnet-beta.solana.com request timed out");
   });
 });
 

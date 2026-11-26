@@ -8,7 +8,14 @@ import type { PaymentSnapshot, TxCandidate } from "@/shared/types/domain";
 
 export const solana = { check, scan };
 
-const endpoint = "https://api.mainnet-beta.solana.com";
+const defaultEndpoint = "https://api.mainnet-beta.solana.com";
+
+// A channel may carry its own RPC URL (stored encrypted with the channel, like
+// other provider credentials). The official public node blocks some provider
+// IPs, so a keyed RPC URL such as Helius can be configured per channel.
+function endpointFor(channel?: { data?: Record<string, string> } | null) {
+  return channel?.data?.rpcUrl?.trim() || defaultEndpoint;
+}
 const tokenPrograms = new Set([
   "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
   "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
@@ -37,7 +44,7 @@ type Transaction = {
 async function check(channel: PaymentChannel) {
   const asset = channel.assets.map(key).find((item) => solanaAssets[item]);
   if (!asset) throw new Error("Solana asset is not configured");
-  await tokenAccounts(channel.address, solanaAssets[asset]!.contract, "finalized");
+  await tokenAccounts(channel.address, solanaAssets[asset]!.contract, "finalized", endpointFor(channel));
 }
 
 async function scan(input: PaymentCheckInput) {
@@ -49,21 +56,22 @@ async function transactions(input: PaymentCheckInput) {
   const createdAt = Math.min(...input.orders.map((order) => order.createdAt));
   const expireAt = Math.max(...input.orders.map((order) => order.expireAt));
   const commitment: Commitment = input.fastConfirm ? "confirmed" : "finalized";
+  const endpoint = endpointFor(input.channel);
   const txs: TxCandidate[] = [];
   for (const asset of new Set(input.orders.map((order) => key(order.snapshot.currency)))) {
     const token = solanaAssets[asset];
     if (!token) continue;
-    for (const account of await tokenAccounts(owner, token.contract, commitment)) {
+    for (const account of await tokenAccounts(owner, token.contract, commitment, endpoint)) {
       const signatures = await rpc<Array<{ blockTime?: number | null; err?: unknown; signature: string }>>("getSignaturesForAddress", [
         account,
         { commitment, limit: 50 },
-      ]);
+      ], endpoint);
       for (const row of signatures) {
         if (row.err || !row.blockTime || row.blockTime < createdAt || row.blockTime > expireAt) continue;
         const tx = await rpc<Transaction | null>("getTransaction", [
           row.signature,
           { commitment, encoding: "jsonParsed", maxSupportedTransactionVersion: 0 },
-        ]);
+        ], endpoint);
         if (!tx?.transaction || tx.meta?.err != null) continue;
         txs.push(...candidates(tx, { account, asset, decimals: token.decimals, mint: token.contract, owner, signature: row.signature }));
       }
@@ -72,12 +80,12 @@ async function transactions(input: PaymentCheckInput) {
   return txs;
 }
 
-async function tokenAccounts(owner: string, mint: string, commitment: Commitment) {
+async function tokenAccounts(owner: string, mint: string, commitment: Commitment, endpoint: string) {
   const payload = await rpc<{ value: Array<{ pubkey: string }> }>("getTokenAccountsByOwner", [
     owner,
     { mint },
     { commitment, encoding: "jsonParsed" },
-  ]);
+  ], endpoint);
   return payload.value.map((item) => item.pubkey);
 }
 
@@ -115,7 +123,7 @@ function match(snapshot: PaymentSnapshot, tx: TxCandidate, created: number, expi
   return paid ? tx.amount : null;
 }
 
-async function rpc<T>(method: string, params: unknown[]) {
+async function rpc<T>(method: string, params: unknown[], endpoint: string) {
   const { res, text } = await fetchText(endpoint, {
     body: JSON.stringify({ id: 1, jsonrpc: "2.0", method, params }),
     headers: { "content-type": "application/json" },
