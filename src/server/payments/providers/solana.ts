@@ -8,7 +8,7 @@ import type { PaymentSnapshot, TxCandidate } from "@/shared/types/domain";
 
 export const solana = { check, scan };
 
-const endpoint = "https://public.rpc.solanavibestation.com/";
+const endpoint = "https://api.mainnet-beta.solana.com";
 const tokenPrograms = new Set([
   "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
   "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
